@@ -1,0 +1,18 @@
+// superbasic.gr
+// Minimal 32-bit kernel demo using GR
+
+
+void print(uint32 s, uint32 len) {
+    stdout << stdout;
+}
+
+// string data
+uint8 hello[128] = "Hello, GR Kernel!";
+
+// call print
+//print(&hello, 18); // 17 chars + 1 for newline/terminator
+
+// infinite loop to halt CPU
+while (1) {
+    asm("hlt");
+}
