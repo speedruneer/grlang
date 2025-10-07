@@ -1,18 +1,19 @@
-// superbasic.gr
-// Minimal 32-bit kernel demo using GR
+uint32 var = 16;
 
-
-void print(uint32 s, uint32 len) {
-    stdout << stdout;
+struct BPB {
+    uint16 Main;
+    uint32 Second;
 }
 
-// string data
-uint8 hello[128] = "Hello, GR Kernel!";
+BPB something;
 
-// call print
-//print(&hello, 18); // 17 chars + 1 for newline/terminator
+BPB.Main = 30;
 
-// infinite loop to halt CPU
-while (1) {
-    asm("hlt");
+BPB.Second = 92;
+
+uint32 tmp;
+tmp = BPB.Second;
+
+while (tmp < 12000) {
+    tmp++;
 }

@@ -10,7 +10,7 @@ It allows precise memory control, inline assembly, and fast execution, making it
 ## Hello World Example
 ```gr
 #define IA32 // x86/IA32/AMD64, #bits 16/32/64 also supported
-#include <stdio.gr>
+#include <stdio>
 
 stdout << "Hello, World!";
 ```
@@ -30,11 +30,12 @@ stdout << "Hello, World!";
 | `int64`    | 8 bytes        | Signed integer                 |
 | `float32`  | 4 bytes        | Single-precision float         |
 | `float64`  | 8 bytes        | Double-precision float         |
-| `double`   | alias of float64 |                               |
+| `double`   | alias of float64 |                              |
+| `float`    | alias of float32 |                              |
 | `bool`     | 1 byte         | `true` / `false`               |
 | `char`     | 1 byte         | ASCII character                |
 | `void`     | 0 bytes        | No value                       |
-| `type[N]`  | N × type       | Fixed size only, no multi-dimensions; arrays |
+| `type[N]`  | N × type       | Fixed size only, no multi-dimensions; null terminated arrays |
 
 ---
 
@@ -64,6 +65,7 @@ stdout << "Hello, World!";
 - `<<` → push a null-terminated array of data to a pointer  
 - `>>` → same but backwards (literally)
 - `%ptr` → dereference a pointer
+- `&var` → makes a pointer
 
 ---
 
@@ -94,7 +96,7 @@ while (val op val) {
 ## Functions
 ```gr
 uint64 ExampleAddFunction(uint64 a, uint64 b) {
-    asm("add qword[.__vararg_a], qword[.__vararg_b]");
+    a += b;
     return a;
 }
 ```

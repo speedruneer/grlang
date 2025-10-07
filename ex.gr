@@ -1,0 +1,330 @@
+//1
+uint32 a = 5;
+uint32 b = 10;
+uint32 sum = a + b;
+a += b;
+b--;
+
+// turns into
+BITS 32
+
+; CODE SECTION
+
+MOV DWORD[a], 5 ; uint32 a = 5;
+MOV DWORD[b], 10 ; uint32 b = 10;
+MOV eax, DWORD[a]
+MOV ebx, DWORD[b]
+ADD eax, ebx
+MOV DWORD[sum], eax
+ADD DWORD[a], DWORD[b]
+DEC DWORD[b]
+
+; DATA SECTION
+
+a: DD 0
+b: DD 0
+sum: DD 0
+
+//2
+uint64 val = 0x1234;
+uint64 ptr = &val;
+uint64 deref = %ptr;
+
+// turns into
+BITS 64
+
+; CODE SECTION
+
+MOV qword[val], 0x1234 ; uint64 val = 0x1234;
+MOV qword[ptr], val ; uint64 ptr = &val;
+LEA qword[deref], qword[ptr] ; uint64 deref = %ptr;
+
+; DATA SECTION
+
+val: dq 0
+ptr: dq 0
+deref: dq 
+
+//3
+struct Vec3 {
+    float32 x;
+    float32 y;
+    float32 z;
+}
+
+Vec3 v;
+v.x = 1.0;
+v->y = 2.0;
+float32 zval = v.z;
+
+// turns into
+BITS 32
+JMP codestart
+; DEFINE SECTION
+
+struc Vec3
+    .x resd 1
+    .y resd 1
+    .z resd 1
+endstruc
+
+; CODE SECTION
+codestart:
+
+MOV DWORD[v+Vec3.x], <i don't know how to make it be a float specifically like I don't know how to make a float in nasm> ; v.x = 1.0;
+MOV DWORD[v+Vec3.y], <ditto> ; v->x = 2.0;
+MOV DWORD[zval], DWORD[v+Vec3.z] ; float32 zval = v.z;
+
+; DATA SECTION
+
+istruc v
+    at v.x, DD 0
+    at v.y, DD 0
+    at v.z, DD 0
+iend
+
+zval: DD 0
+
+//4
+uint8[16] arr;
+arr[0] = 42;
+arr[15] = 255;
+
+// turns into
+BITS 32
+
+; CODE SECTION
+
+MOV arr[0], 42 ; arr[0] = 42;
+MOV arr[15], 255 ; arr[15] = 255;
+
+; DATA SECTION
+
+arr: times 16 db 0
+
+//5
+if (a < b) {
+    a++;
+} else {
+    a--;
+}
+
+while (a < 10) {
+    a++;
+    if (a == 5) break;
+}
+
+// turns into (just to say, we'll say here that both a and b are uint32's)
+BITS 32
+
+; CODE SECTION
+
+MOV eax, DWORD[a]
+MOV ebx, DWORD[b]
+CMP eax, ebx
+JGE .skipif0 ; if (a < b) {
+INC DWORD[a]
+JMP .endif0
+.skipif0: ; } else {
+DEC DWORD[a]
+.endif0: ; }
+
+.while0:
+MOV eax, DWORD[a]
+CMP eax, 10
+JGE .end_while0 ; while (a < 10) {
+INC DWORD[a] ; a++;
+MOV eax, DWORD[a]
+CMP eax, 5
+JE .end_while0 ; if (a == 5) break;
+JMP .while0
+.end_while0 ; }
+
+; DATA SECTION
+
+a: dd 0
+b: dd 0
+
+//6
+uint32 add(uint32 x, uint32 y) {
+    return x + y;
+}
+
+uint32 result = add(a, b);
+
+// turns into
+bits 32
+JMP codestart
+; DEFINE SECTION
+
+__fn_add:
+JMP .fn_skip0
+.__vararg_x: dd 0
+.__vararg_y: dd 0
+.fn_skip0:
+MOV EAX, [.__vararg_x]
+MOV EBX, [.__vararg_y]
+ADD EAX, EBX
+MOV DWORD[__varret], eax ; return x + y;
+RET
+
+; CODE SECTION
+codestart:
+MOV DWORD[__fn_add.__vararg_x], DWORD[a]
+MOV DWORD[__fn_add.__vararg_y], DWORD[b]
+CALL __fn_add
+MOV DWORD[result], DWORD[__varret]
+
+; DATA SECTION
+
+a: dd 0
+__varret: dd 0
+
+//7: I don't need to show you this one
+
+//8
+uint8[256] buffer;
+buffer << "Hello, ";
+buffer << "world!";
+uint8[256] output;
+buffer >> output;
+
+// turns into
+bits 32
+JMP codestart
+
+; DEFINE SECTION
+
+%include "memcpy.s"
+
+; CODE SECTION
+codestart:
+
+memcpy buffer, _str_tmp0
+memcpy buffer, _str_tmp1
+memcpy output, buffer
+
+; DATA SECTION
+_str_tmp0: db "Hello, ", 0
+_str_tmp1: db "world!", 0
+buffer: times 256 db 0
+output: times 256 db 0
+
+//9
+// I'm gonna assume you meant to add #include <math64> to this one
+#include <math64>
+#include <stdio>
+
+stdout << "Hello, world!";
+uint64 r = randint(1, 10);
+
+// turns into
+bits 64
+JMP codestart
+; DEFINE SECTION
+
+%include "memcpy.s"
+%include "math64.s"
+%include "stdio.s"
+
+; CODE SECTION
+codestart:
+
+memcpy stdout, _str_tmp0 ; stdout << "Hello, World!";
+MOV eax, 1
+MOV ebx, 10
+CALL randint
+MOV DWORD[r], DWORD[__varret] ; r = randint(1, 10);
+
+; DATA SECTION
+
+_str_tmp0: db "Hello, world!", 0
+r: dq 0
+__varret: dq 0
+
+//10
+#define DEBUG
+#ifdef DEBUG
+stdout << "Debug mode";
+#endif
+
+// turns into
+%define DEBUG
+%ifdef DEBUG
+memcpy stdout, _str_tmp0 ; won't define it here, you get the idea for it
+%endif
+
+//11
+#include <stdio>
+
+struct Vec3 { float32 x; float32 y; float32 z; }
+Vec3 v;
+v->x = 1.0; v->y = 2.0; v->z = 3.0;
+
+uint32 sum(uint32 a, uint32 b) { return a + b; }
+uint32 total = sum(5, 10);
+
+uint8[16] buf;
+buf << "Result: ";
+buf >> stdout;
+
+while(total < 100) { total++; }
+
+// turns into
+bits 32
+JMP codestart
+; DEFINE SECTION
+
+struc Vec3
+    .x resd 1
+    .y resd 1
+    .z resd 1
+endstruc
+%include "stdio.s"
+%include "memcpy.s"
+
+__fn_sum:
+JMP .fn_skip0
+.__vararg_a: dd 0
+.__vararg_b: dd 0
+.fn_skip0:
+MOV EAX, DWORD[.__vararg_a]
+MOV EBX, DWORD[.__vararg_b]
+ADD EAX, EBX
+MOV DWORD[__varret], EAX ; return a + b;
+RET
+
+; CODE SECTION
+codestart:
+
+MOV DWORD[v+Vec3.x], <you know why this is here, floats> ; v->x = 1.0;
+MOV DWORD[v+Vec3.y], <you know why this is here, floats> ; v->y = 2.0;
+MOV DWORD[v+Vec3.z], <you know why this is here, floats> ; v->z = 3.0;
+
+MOV DWORD[.__vararg_a], 5
+MOV DWORD[.__vararg_b], 10
+CALL __fn_sum
+MOV DWORD[total], DWORD[__varret]
+
+memcpy buf, _str_tmp0
+memcpy stdout, buf
+
+while0:
+mov EAX, DWORD[total]
+CMP EAX, 100
+JGE .end_while0
+INC DWORD[total]
+JMP while0
+.end_while0:
+
+; DATA SECTION
+
+__varret: dd 0
+total: dd 0
+istruc v
+    at v.x, DD 0
+    at v.y, DD 0
+    at v.z, DD 0
+iend
+buf: times 16 db 0
+_str_tmp0: db "Result: ", 0 ; so rn just note of me manually compiling: memcpy does not push, it moves, doing >> or << just moves data!
