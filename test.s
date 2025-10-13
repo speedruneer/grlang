@@ -1,53 +1,47 @@
-BITS 32
+bits 32
+jmp _start
+; DEFINE SECTION
 
-; DEFINE / STRUCT SECTION
+_fn_print: ; void print(uint32 str_ptr, uint8 color);
+    jmp _fn_print_skip
+_fn_print_var_str_ptr: dd 0
+_fn_print_var_color: db 0
+_fn_print_skip:
+_while0:
+    mov eax, 1
+    mov ebx, 1
+    cmp eax, ebx
+    je _while0
+    mov eax, dword[_fn_print_var_str_ptr]
+    mov al, [eax]
+    mov ah, 0
+    cmp al, ah
+    jne _skip_if0
+    jmp _while0_end ; break;
+_skip_if0:
+    mov eax, dword[stdout]
+    mov ebx, dword[_fn_print_var_str_ptr]
+    mov bl, [ebx] ; %str_ptr
+    mov [eax], bl
+    inc dword[stdout]
+    mov eax, dword[stdout]
+    mov bl, byte[_fn_print_var_color]
+    mov [eax], bl
+    inc dword[stdout]
+    inc dword[_fn_print_var_str_ptr]
+    jmp _while0
+_while0_end:
+    ret ; return;
 
-struc BPB
-    .Main resw 1
-    .Second resd 1
-endstruc
-
-BPB.Main equ 0
-BPB.Second equ 2
 
 ; CODE SECTION
-codestart:
+_start:
 
-; DECLARE VAR: var (dd)
-; INIT VAR var = 16
-MOV DWORD[var], 16 ; var = 16
-; DECLARE INSTANCE: something of BPB (size=6)
-; SOURCE: BPB.Main = 30;
-; EXPR -> load `30` into eax
-MOV eax, 30 ; immediate
-; STORE something.Main <- 30
-MOV WORD [something + BPB.Main], eax
-; SOURCE: BPB.Second = 92;
-; EXPR -> load `92` into eax
-MOV eax, 92 ; immediate
-; STORE something.Second <- 92
-MOV DWORD [something + BPB.Second], eax
-; DECLARE VAR: tmp (dd)
-; SOURCE: tmp = BPB.Second;
-; LOAD something.Second -> tmp
-MOV eax, DWORD[something + BPB.Second]
-MOV DWORD[tmp], eax
-; WHILE start: tmp < 12000 (tmp < 12000) -> .while1 / .end_while1
-.while1:
-MOV EAX, DWORD[tmp] ; load loop variable
-CMP EAX, 12000 ; compare for while
-JGE .end_while1 ; if condition false jump to end
-JMP .while1; malformed while (no matching '}') for: while (tmp < 12000) {
-; INCR/DECR: tmp ++
-INC DWORD[tmp]
+mov dword[_fn_print_var_str_ptr], _str0
+mov byte[_fn_print_var_color], 0x0F
+call _fn_print
 
 ; DATA SECTION
 
-something: istruc BPB
-    at BPB.Main, DW 0
-    at BPB.Second, DD 0
-iend
-
-tmp: dd 0
-var: dd 0
-__varret: dd 0
+stdout: dd 0
+_str0: db "Hello, World!", 0

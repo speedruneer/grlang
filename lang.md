@@ -1,7 +1,7 @@
 # GR Language Documentation
 
 ## Introduction
-**GR** is a low-level, high-performance programming language designed to produce flat binary code that requires no runtime. Its philosophy is simple: **C/C#/C++-ish syntax → direct assembly translation**.  
+**GR** is a low-level, high-performance programming language designed to produce flat binary code that requires no runtime. Its philosophy is simple: **GRLang → direct assembly translation**.
 
 It allows precise memory control, inline assembly, and fast execution, making it ideal for OS kernels, bootloaders, and bare-metal development.
 
@@ -9,10 +9,10 @@ It allows precise memory control, inline assembly, and fast execution, making it
 
 ## Hello World Example
 ```gr
-#define IA32 // x86/IA32/AMD64, #bits 16/32/64 also supported
-#include <stdio>
+#bits 64 // bits 64/32/16 supported
+#include <memory.gr>
 
-stdout << "Hello, World!";
+memcpy64(0xB8000, "Hello, World!");
 ```
 
 ---
@@ -43,7 +43,7 @@ stdout << "Hello, World!";
 
 ### Arithmetic
 ```gr
-+ - * / // ** ++ -- += -= *= /= //=
++ - * / ** ++ -- += -= *= /= &= !!= ~= |= >>= <<=
 ```
 
 ### Comparison
@@ -58,12 +58,10 @@ stdout << "Hello, World!";
 
 ### Bitwise
 ```gr
-& | !! ^ ->> -<< // ->> -<< is right shift left shift
+&&& | !! ^ >> <<
 ```
 
-**Notes:**  
-- `<<` → push a null-terminated array of data to a pointer  
-- `>>` → same but backwards (literally)
+**Notes:**
 - `%ptr` → dereference a pointer
 - `&var` → makes a pointer
 
@@ -81,11 +79,18 @@ if (val op val) {
 ```
 - No `elseif`, chain multiple `if/else` blocks.
 
+### Switch / Case
+```gr
+switch(value) {
+    case(3) {}
+    case(4) {}
+}
+```
+
 ### Loops
 ```gr
 while (val op val) {
     break;
-    continue;
 }
 ```
 - No `for` loops.
@@ -100,9 +105,8 @@ uint64 ExampleAddFunction(uint64 a, uint64 b) {
     return a;
 }
 ```
-- Return types are supported.  
-- Recursive calls work (compiles to assembly).  
-- Inline assembly is supported via `asm("...")`.  
+- Return types are supported.
+- Inline assembly is supported via `asm("...")`.
 
 ---
 
@@ -124,9 +128,9 @@ struct Vec3 {
 }
 
 Vec3 someval;
-someval->x; // access the x using C like syntax
-someval.x; // this works too!
+someval->x; // access the x using C like syntax, it's the same as a someval.x basically, not an offset struct thing
 ```
+
 - Structs are supported.
 
 ---
@@ -135,8 +139,8 @@ someval.x; // this works too!
 ```gr
 uint64[64] arrayofuints; // fixed-size arrays only, ommiting it = error
 ```
-- No multi-dimensional arrays.  
-- Omitting the size throws an error.  
+- No multi-dimensional arrays.
+- Omitting the size throws an error.
 
 ---
 
@@ -158,27 +162,19 @@ uint64[64] arrayofuints; // fixed-size arrays only, ommiting it = error
 ---
 
 ## Special Features
-- Inline assembly: `asm("mov rax, 6");`  
-- Stream operators:  
-  - `stringvar << "SomeString";` → append literal or data  
-  - `stringvar >> someothervar;` → append value of another variable  
-- `%var` → dereference pointer  
+- Inline assembly: `asm("mov rax, 6");`
+- `%var` → dereference pointer
+- `&var` → reference a variable
 
 ---
 
 ## Standard Library
 
-### stdio.gr
-```gr
-uint8[256] stdout; // pointer to stdout
-uint8[256] stdin;  // pointer to stdin
-```
-
 ### math.gr
 ```gr
 float32 sqrt32(float32 x);
 float64 sqrt64(float64 x);
-uint64 abs(uint64 x); 
+uint64 abs(int64 x);
 uint64 floor32(float32 x);
 uint64 floor64(float64 x);
 uint64 ceil32(float32 x);
@@ -193,26 +189,9 @@ void randseed(uint64 data);
 
 ### string.gr
 ```gr
-uint64 arrlen(uint64 array_ptr); // strings are char arrays
-```
-
-### fs.gr
-```gr
-void open_read(uint64 path_ptr);
-void open_write(uint64 path_ptr);
-void close();
-char read();
-void write(uint64 string_ptr);
-void seek(uint64 address);
-uint64 get_file_attr(uint64 string_ptr);
-uint64 get_file_name();
-```
-
-### text.gr
-```gr
-void print16(uint16 string_path); // only works in 16-bit TEXT MODE
-void print32(uint32 string_path); // only works in 32-bit TEXT MODE at 0xB8000
-void clearscreen();              // only works in 32-bit TEXT MODE at 0xB8000
+uint64 arrlen64(uint64 array_ptr); // strings are char arrays
+uint32 arrlen32(uint32 array_ptr); // strings are char arrays
+uint16 arrlen16(uint16 array_ptr); // strings are char arrays
 ```
 
 ### assembly.gr
@@ -228,7 +207,13 @@ uint64 pop64();
 uint32 pop32();
 uint16 pop16();
 uint8 pop8();
-void popptr64(uint64 out_ptr);
-void popptr32(uint32 out_ptr);
-void popptr16(uint16 out_ptr);
+void outb(uint8 port, uint8 value);
+uint8 inb(uint8 port);
+```
+
+### memory.gr
+```gr
+void memcpy64(uint64 destination_ptr, uint64 source_ptr, uint64 size);
+void memcpy32(uint32 destination_ptr, uint32 source_ptr, uint32 size);
+void memcpy16(uint16 destination_ptr, uint16 source_ptr, uint16 size);
 ```

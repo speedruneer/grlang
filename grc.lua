@@ -1,11 +1,11 @@
--- grc_structs_fixed2.lua
--- Fixed while loop detection and improved NASM comments for readability.
--- Usage: lua grc_structs_fixed2.lua input.gr output.asm
+-- grc_structs_fixed3.lua
+-- Fixed while loop matching (robust brace matching) and clearer NASM comments.
+-- Usage: lua grc_structs_fixed3.lua input.gr output.asm
 
 local infile = arg[1]
 local outfile = arg[2]
 if not infile or not outfile then
-    print("Usage: lua grc_structs_fixed2.lua input.gr output.asm")
+    print("Usage: lua grc_structs_fixed3.lua input.gr output.asm")
     os.exit(1)
 end
 
@@ -143,7 +143,6 @@ local function emit_expr_load(expr, dst_reg)
 end
 
 -- helpers to resolve member accesses robustly
-
 local function resolve_base_string(base_str)
     base_str = trim(base_str)
     -- array element literal: name[NUMBER]
@@ -266,7 +265,7 @@ local function emit_member_read(destvar, base_expr_str, member, source_line)
             code_lines[#code_lines+1] = string.format("; LOAD %s.%s -> %s", baseinfo.instance, member, destvar)
             code_lines[#code_lines+1] = string.format("MOV %s, %s[%s + %s.%s]", reg, dir, baseinfo.instance, stype, member)
         end
-        code_lines[#code_lines+1] = string.format("MOV DWORD[%s], %s", destvar, reg)
+        code_lines[#code_lines+1] = string.format("MOVZX DWORD[%s], %s", destvar, reg)
         add_data_var(destvar, "dd", "0")
     elseif baseinfo.mode == "pointer" then
         local ptrreg = (bits==64) and "rax" or "eax"
@@ -275,9 +274,59 @@ local function emit_member_read(destvar, base_expr_str, member, source_line)
         if total_offset ~= 0 then code_lines[#code_lines+1] = string.format("ADD %s, %d", ptrreg, total_offset) end
         local dir = (msize==2) and "WORD" or ((msize==4) and "DWORD" or ((msize==1) and "BYTE" or "QWORD"))
         code_lines[#code_lines+1] = string.format("MOV %s, %s [%s]", reg, dir, ptrreg)
-        code_lines[#code_lines+1] = string.format("MOV DWORD[%s], %s", destvar, reg)
+        code_lines[#code_lines+1] = string.format("MOVZX DWORD[%s], %s", destvar, reg)
         add_data_var(destvar, "dd", "0")
     end
+end
+
+-- Robust brace finder:
+-- Given current line index 'start_i', finds the index of the first line that contains '{' (open_pos),
+-- then scans forward to find matching '}' taking nesting into account.
+-- Returns (open_line_index, body_start_index, body_end_index)
+local function find_matching_brace(start_i)
+    local n = #lines
+    local open_line = nil
+    local open_col = nil
+    -- find first '{' from start_i onward
+    for p = start_i, n do
+        local line = lines[p]
+        local s = line
+        local idx = s:find("{", 1, true)
+        if idx then
+            open_line = p
+            open_col = idx
+            break
+        end
+    end
+    if not open_line then return nil end
+    -- scan forward char-by-char to match braces
+    local depth = 0
+    local body_start = nil
+    local body_end = nil
+    for p = open_line, n do
+        local s = lines[p]
+        for c = 1, #s do
+            local ch = s:sub(c,c)
+            if ch == "{" then
+                depth = depth + 1
+                if depth == 1 then
+                    body_start = p
+                end
+            elseif ch == "}" then
+                depth = depth - 1
+                if depth == 0 then
+                    body_end = p
+                    return open_line, body_start, body_end
+                end
+                if depth < 0 then
+                    -- unmatched closing brace — malformed
+                    return nil
+                end
+            end
+        end
+    end
+    -- reached EOF without closing brace
+    return nil
 end
 
 -- main pass: parse again and emit code_lines
@@ -338,17 +387,17 @@ while i <= #lines do
                     code_lines[#code_lines+1] = string.format("; INIT VAR %s = %s", name, rhs)
                     if rhs:match("^%d+$") or rhs:match("^0x[%da-fA-F]+$") then
                         if dir == "dd" then
-                            code_lines[#code_lines+1] = string.format("MOV DWORD[%s], %s ; %s = %s", name, rhs, name, rhs)
+                            code_lines[#code_lines+1] = string.format("MOVZX DWORD[%s], %s ; %s = %s", name, rhs, name, rhs)
                         elseif dir == "dw" then
-                            code_lines[#code_lines+1] = string.format("MOV WORD[%s], %s ; %s = %s", name, rhs, name, rhs)
+                            code_lines[#code_lines+1] = string.format("MOVZX WORD[%s], %s ; %s = %s", name, rhs, name, rhs)
                         else
-                            code_lines[#code_lines+1] = string.format("MOV %s[%s], %s ; %s = %s", dir, name, rhs, name, rhs)
+                            code_lines[#code_lines+1] = string.format("MOVZX %s[%s], %s ; %s = %s", dir, name, rhs, name, rhs)
                         end
                     else
                         local reg = (bits==64) and "rax" or "eax"
                         emit_expr_load(rhs, reg)
-                        if dir == "dq" then code_lines[#code_lines+1] = string.format("MOV QWORD[%s], %s ; store init", name, reg)
-                        else code_lines[#code_lines+1] = string.format("MOV DWORD[%s], %s ; store init", name, reg) end
+                        if dir == "dq" then code_lines[#code_lines+1] = string.format("MOVZX QWORD[%s], %s ; store init", name, reg)
+                        else code_lines[#code_lines+1] = string.format("MOVZX DWORD[%s], %s ; store init", name, reg) end
                     end
                 end
             end
@@ -395,20 +444,20 @@ while i <= #lines do
                                 if op == "++" then code_lines[#code_lines+1] = string.format("INC DWORD[%s]", v)
                                 else code_lines[#code_lines+1] = string.format("DEC DWORD[%s]", v) end
                             else
-                                -- while loop (improved)
+                                -- while loop (robust)
                                 if line:match("^while%s*%(") then
                                     local cond = line:match("^while%s*%((.-)%)")
-                                    -- we only support simple conditions like `a < 10` for now (ident op const)
+                                    -- support simple conditions like `a < 10` for now (ident op const)
                                     local a,op2,b2 = cond:match("(%w+)%s*([<>=!]+)%s*(%d+)")
                                     if a and op2 and b2 then
                                         while_count = while_count + 1
                                         local id = while_count
                                         local start_lbl = ".while"..id
                                         local end_lbl = ".end_while"..id
-                                        code_lines[#code_lines+1] = string.format("; WHILE start: %s (%s) -> %s / %s", cond, a.." "..op2.." "..b2, start_lbl, end_lbl)
+                                        code_lines[#code_lines+1] = string.format("; WHILE start: %s  -> %s / %s", cond, start_lbl, end_lbl)
                                         code_lines[#code_lines+1] = start_lbl .. ":"
-                                        code_lines[#code_lines+1] = string.format("MOV EAX, DWORD[%s] ; load loop variable", a)
-                                        code_lines[#code_lines+1] = string.format("CMP EAX, %s ; compare for while", b2)
+                                        code_lines[#code_lines+1] = string.format("MOV EAX, DWORD[%s] ; load loop variable for `%s`", a, cond)
+                                        code_lines[#code_lines+1] = string.format("CMP EAX, %s ; compare for while (%s)", b2, cond)
                                         local jmp = "JGE"
                                         if op2 == "<" then jmp = "JGE"
                                         elseif op2 == ">" then jmp = "JLE"
@@ -419,87 +468,44 @@ while i <= #lines do
                                         end
                                         code_lines[#code_lines+1] = string.format("%s %s ; if condition false jump to end", jmp, end_lbl)
 
-                                        -- Now we need to capture body robustly, considering nested braces.
-                                        -- Find the matching closing brace by tracking brace depth.
-                                        -- Find the position of the opening brace: it might be on this line or next lines.
-                                        local open_pos = nil
-                                        if line:match("{") then
-                                            open_pos = i
-                                        else
-                                            -- look ahead for opening brace
-                                            local p = i + 1
-                                            while p <= #lines do
-                                                if trim(lines[p]):match("^%{") or trim(lines[p]):find("{") then
-                                                    open_pos = p; break
-                                                end
-                                                -- skip blank/comment lines
-                                                p = p + 1
-                                            end
-                                        end
+                                        -- find the block bounds robustly
+                                        local open_pos, body_start, body_end = find_matching_brace(i)
                                         if not open_pos then
-                                            code_lines[#code_lines+1] = string.format("; malformed while (no '{' found) for: %s", line)
+                                            code_lines[#code_lines+1] = string.format("; malformed while (no matching '{' or '}') for: %s", line)
                                         else
-                                            -- start scanning from the line that contains the opening brace
-                                            local depth = 0
-                                            local p = open_pos
-                                            local body_start = nil
-                                            local body_end = nil
-                                            while p <= #lines do
-                                                local scan = lines[p]
-                                                -- count { and } in this line
-                                                for ch in scan:gmatch(".") do
-                                                    if ch == "{" then
-                                                        depth = depth + 1
-                                                        if not body_start then body_start = p end
-                                                    elseif ch == "}" then
-                                                        depth = depth - 1
-                                                        if depth == 0 then body_end = p; break end
-                                                    end
-                                                end
-                                                if body_end then break end
-                                                p = p + 1
-                                            end
-                                            if not body_end then
-                                                code_lines[#code_lines+1] = string.format("JMP %s; malformed while (no matching '}') for: %s", start_lbl, line)
-                                            else
-                                                -- Emit body lines by recursively processing those lines
-                                                -- For simplicity, we will translate only simple patterns inside the while (increments, member writes) like before,
-                                                -- but we will preserve the original source as comments and ensure labels are correct.
-                                                for q = body_start + 1, body_end - 1 do
-                                                    local inner = trim(lines[q])
-                                                    if inner ~= "" then
-                                                        -- reuse the same handling we have above for inner lines (limited)
-                                                        -- handle ++/-- in body
-                                                        local vv, oo = inner:match("^(%w+)%s*([%+%-][%+%-])%s*;")
-                                                        if vv and oo then
-                                                            code_lines[#code_lines+1] = string.format("; WHILE-BODY: %s", inner)
-                                                            if oo == "++" then code_lines[#code_lines+1] = string.format("INC DWORD[%s]", vv)
-                                                            else code_lines[#code_lines+1] = string.format("DEC DWORD[%s]", vv) end
+                                            -- emit the body by processing inner lines (limited handling — same rules as top-level)
+                                            for q = body_start + 1, body_end - 1 do
+                                                local inner = trim(lines[q])
+                                                if inner ~= "" then
+                                                    -- reuse earlier simple handlers: ++/-- and member ops
+                                                    local vv, oo = inner:match("^(%w+)%s*([%+%-][%+%-])%s*;")
+                                                    if vv and oo then
+                                                        code_lines[#code_lines+1] = string.format("; WHILE-BODY: %s", inner)
+                                                        if oo == "++" then code_lines[#code_lines+1] = string.format("INC DWORD[%s]", vv)
+                                                        else code_lines[#code_lines+1] = string.format("DEC DWORD[%s]", vv) end
+                                                    else
+                                                        local bbase, bmem, bexpr = inner:match("^([%w_%[%]%d]+)%s*%-%>%s*([%w_]+)%s*=%s*(.-)%s*;")
+                                                        if not bbase then bbase, bmem, bexpr = inner:match("^([%w_%[%]%d]+)%s*%.%s*([%w_]+)%s*=%s*(.-)%s*;") end
+                                                        if bbase and bmem and bexpr then
+                                                            emit_member_write(bbase, bmem, bexpr, inner)
                                                         else
-                                                            -- member write/read inside while
-                                                            local bbase, bmem, bexpr = inner:match("^([%w_%[%]%d]+)%s*%-%>%s*([%w_]+)%s*=%s*(.-)%s*;")
-                                                            if not bbase then bbase, bmem, bexpr = inner:match("^([%w_%[%]%d]+)%s*%.%s*([%w_]+)%s*=%s*(.-)%s*;") end
-                                                            if bbase and bmem and bexpr then
-                                                                emit_member_write(bbase, bmem, bexpr, inner)
+                                                            local dd, bb, mm = inner:match("^(%w+)%s*=%s*([%w_%[%]%d]+)%s*%-%>%s*([%w_]+)%s*;")
+                                                            if not dd then dd, bb, mm = inner:match("^(%w+)%s*=%s*([%w_%[%]%d]+)%s*%.%s*([%w_]+)%s*;") end
+                                                            if dd and bb and mm then
+                                                                emit_member_read(dd, bb, mm, inner)
                                                             else
-                                                                local dd, bb, mm = inner:match("^(%w+)%s*=%s*([%w_%[%]%d]+)%s*%-%>%s*([%w_]+)%s*;")
-                                                                if not dd then dd, bb, mm = inner:match("^(%w+)%s*=%s*([%w_%[%]%d]+)%s*%.%s*([%w_]+)%s*;") end
-                                                                if dd and bb and mm then
-                                                                    emit_member_read(dd, bb, mm, inner)
-                                                                else
-                                                                    code_lines[#code_lines+1] = string.format("; WHILE-BODY unhandled: %s", inner)
-                                                                end
+                                                                code_lines[#code_lines+1] = string.format("; WHILE-BODY unhandled: %s", inner)
                                                             end
                                                         end
                                                     end
                                                 end
-                                                -- after body emitted, add jump back and end label
-                                                code_lines[#code_lines+1] = string.format("; end of while body, jump back to %s", start_lbl)
-                                                code_lines[#code_lines+1] = "JMP " .. start_lbl
-                                                code_lines[#code_lines+1] = end_lbl .. ":"
-                                                -- advance i to the end of the while block
-                                                i = body_end
                                             end
+                                            -- after body emitted, add jump back and end label
+                                            code_lines[#code_lines+1] = string.format("; end of while body, jump back to %s", start_lbl)
+                                            code_lines[#code_lines+1] = "JMP " .. start_lbl
+                                            code_lines[#code_lines+1] = end_lbl .. ":"
+                                            -- advance i to the end of the while block so main loop continues after it
+                                            i = body_end
                                         end
                                     end
                                 else
